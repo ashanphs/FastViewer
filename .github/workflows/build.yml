@@ -22,7 +22,7 @@ jobs:
         Set-Location FastViewer
         dotnet add package Magick.NET-Q8-AnyCPU
 
-        @'
+        $xaml = @'
         <Window x:Class="FastViewer.MainWindow"
                 xmlns="http://microsoft.com"
                 xmlns:x="http://microsoft.com"
@@ -107,9 +107,10 @@ jobs:
                 </Border>
             </Grid>
         </Window>
-        '@ | Set-Content -Path "MainWindow.xaml" -Encoding UTF8
+'@ -replace '(?m)^        ', ''
+        Set-Content -Path "MainWindow.xaml" -Value $xaml -Encoding UTF8
 
-        @'
+$cs = @'
         using System;
         using System.Collections.Generic;
         using System.IO;
@@ -195,5 +196,3 @@ jobs:
                 {
                     if (_imageFiles.Count == 0) return;
                     string path = _imageFiles[_currentIndex];
-                    string ext = Path.GetExtension(path).ToLower();
-
