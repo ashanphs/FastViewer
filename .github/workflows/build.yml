@@ -107,10 +107,10 @@ jobs:
                 </Border>
             </Grid>
         </Window>
-'@ -replace '(?m)^        ', ''
+        '@ -replace '(?m)^        ', ''
         Set-Content -Path "MainWindow.xaml" -Value $xaml -Encoding UTF8
 
-$cs = @'
+        $cs = @'
         using System;
         using System.Collections.Generic;
         using System.IO;
