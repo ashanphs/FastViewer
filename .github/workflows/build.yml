@@ -1,3 +1,4 @@
+```yaml
 name: Build FastViewer EXE
 
 on:
@@ -10,189 +11,26 @@ jobs:
     runs-on: windows-latest
 
     steps:
+    - name: Checkout Code
+      uses: actions/checkout@v4
+
     - name: Setup .NET 8
       uses: actions/setup-dotnet@v4
       with:
         dotnet-version: '8.0.x'
 
-    - name: Create Project & Write Code
+    - name: Build & Publish Single EXE
       shell: pwsh
       run: |
-        dotnet new wpf -n FastViewer --framework net8.0
-        Set-Location FastViewer
+        dotnet new wpf -n BuildApp --framework net8.0
+        Copy-Item MainWindow.xaml BuildApp/MainWindow.xaml -Force
+        Copy-Item MainWindow.xaml.cs BuildApp/MainWindow.xaml.cs -Force
+        Set-Location BuildApp
         dotnet add package Magick.NET-Q8-AnyCPU
+        dotnet publish -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:PublishReadyToRun=true -p:IncludeNativeLibrariesForSelfExtract=true -o ../output
 
-        $xaml = @'
-        <Window x:Class="FastViewer.MainWindow"
-                xmlns="http://microsoft.com"
-                xmlns:x="http://microsoft.com"
-                Title="FastViewer" Width="1080" Height="720"
-                WindowStyle="None" AllowsTransparency="True" Background="#01000000"
-                WindowStartupLocation="CenterScreen" AllowDrop="True"
-                MouseEnter="Window_MouseEnter" MouseLeave="Window_MouseLeave"
-                Drop="Window_Drop" KeyDown="Window_KeyDown">
-            <Window.Resources>
-                <Style TargetType="Button">
-                    <Setter Property="Background" Value="Transparent"/>
-                    <Setter Property="Foreground" Value="#F0F0F0"/>
-                    <Setter Property="BorderThickness" Value="0"/>
-                    <Setter Property="Padding" Value="10,6"/>
-                    <Setter Property="FontSize" Value="12"/>
-                    <Setter Property="Cursor" Value="Hand"/>
-                    <Setter Property="Template">
-                        <Setter.Value>
-                            <ControlTemplate TargetType="Button">
-                                <Border x:Name="border" Background="{TemplateBinding Background}" CornerRadius="4" Padding="{TemplateBinding Padding}">
-                                    <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
-                                </Border>
-                                <ControlTemplate.Triggers>
-                                    <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter TargetName="border" Property="Background" Value="#44FFFFFF"/>
-                                    </Trigger>
-                                </ControlTemplate.Triggers>
-                            </ControlTemplate>
-                        </Setter.Value>
-                    </Setter>
-                </Style>
-            </Window.Resources>
-
-            <Grid Name="RootGrid">
-                <Canvas Name="ImageCanvas" ClipToBounds="True" Background="Transparent"
-                        MouseWheel="Canvas_MouseWheel"
-                        MouseLeftButtonDown="Canvas_MouseLeftButtonDown"
-                        MouseMove="Canvas_MouseMove"
-                        MouseLeftButtonUp="Canvas_MouseLeftButtonUp">
-                    <Image Name="MainImage" RenderOptions.BitmapScalingMode="HighQuality">
-                        <Image.RenderTransform>
-                            <TransformGroup>
-                                <ScaleTransform x:Name="ImgScale"/>
-                                <RotateTransform x:Name="ImgRotate"/>
-                                <TranslateTransform x:Name="ImgTranslate"/>
-                            </TransformGroup>
-                        </Image.RenderTransform>
-                    </Image>
-                    <Rectangle Name="CropRect" Stroke="#00A8FF" StrokeThickness="2" StrokeDashArray="4 2"
-                               Fill="#3300A8FF" Visibility="Collapsed"/>
-                </Canvas>
-
-                <Border Name="TopBar" VerticalAlignment="Top" Height="36" Background="#CC1E1E1E" Opacity="0"
-                        MouseLeftButtonDown="TopBar_DragMove">
-                    <DockPanel LastChildFill="False" Margin="12,0">
-                        <TextBlock Name="InfoText" DockPanel.Dock="Left" Foreground="#CCCCCC" VerticalAlignment="Center" FontSize="12"
-                                   Text="拖入图片或点击打开 (支持 PSD / RAW / HEIC / GIF)"/>
-                        <Button DockPanel.Dock="Right" Content="✕" Click="BtnClose_Click" FontWeight="Bold"/>
-                        <Button DockPanel.Dock="Right" Content="□" Click="BtnMax_Click"/>
-                        <Button DockPanel.Dock="Right" Content="—" Click="BtnMin_Click"/>
-                    </DockPanel>
-                </Border>
-
-                <Border Name="BottomBar" VerticalAlignment="Bottom" HorizontalAlignment="Center" Margin="0,0,0,20"
-                        CornerRadius="8" Background="#DD222222" Padding="8,4" Opacity="0">
-                    <StackPanel Orientation="Horizontal">
-                        <Button Content="打开" Click="BtnOpen_Click"/>
-                        <Button Content="◀" Click="BtnPrev_Click" ToolTip="上一张 (←)"/>
-                        <Button Content="▶" Click="BtnNext_Click" ToolTip="下一张 (→)"/>
-                        <Separator Background="#444" Width="1" Margin="4,4"/>
-                        <Button Content="1:1" Click="BtnActual_Click"/>
-                        <Button Content="适应" Click="BtnFit_Click"/>
-                        <Button Content="左旋" Click="BtnRotateLeft_Click"/>
-                        <Button Content="右旋" Click="BtnRotateRight_Click"/>
-                        <Separator Background="#444" Width="1" Margin="4,4"/>
-                        <Button Name="BtnGifToggle" Content="⏸ 暂停GIF" Click="BtnGifToggle_Click" Visibility="Collapsed"/>
-                        <Button Name="BtnCrop" Content="裁剪" Click="BtnCrop_Click"/>
-                        <Button Name="BtnApplyCrop" Content="✓ 确认裁剪" Click="BtnApplyCrop_Click" Visibility="Collapsed" Foreground="#4CD137"/>
-                        <Button Content="另存/转格式" Click="BtnSaveAs_Click"/>
-                        <Button Content="批量重命名" Click="BtnBatchRename_Click"/>
-                    </StackPanel>
-                </Border>
-            </Grid>
-        </Window>
-        '@ -replace '(?m)^        ', ''
-        Set-Content -Path "MainWindow.xaml" -Value $xaml -Encoding UTF8
-
-        $cs = @'
-        using System;
-        using System.Collections.Generic;
-        using System.IO;
-        using System.Linq;
-        using System.Threading.Tasks;
-        using System.Windows;
-        using System.Windows.Controls;
-        using System.Windows.Input;
-        using System.Windows.Media.Animation;
-        using System.Windows.Media.Imaging;
-        using System.Windows.Threading;
-        using ImageMagick;
-        using Microsoft.Win32;
-
-        namespace FastViewer
-        {
-            public partial class MainWindow : Window
-            {
-                private List<string> _imageFiles = new();
-                private int _currentIndex = -1;
-                private MagickImage? _currentMagickImage;
-
-                private bool _isDragging;
-                private Point _dragStart;
-                private bool _isCroppingMode;
-                private Point _cropStart;
-
-                private readonly List<BitmapSource> _gifFrames = new();
-                private readonly DispatcherTimer _gifTimer = new();
-                private int _gifFrameIndex;
-
-                private static readonly HashSet<string> SupportedExts = new(StringComparer.OrdinalIgnoreCase)
-                {
-                    ".jpg", ".jpeg", ".png", ".bmp", ".gif", ".webp", ".ico",
-                    ".psd", ".heic", ".heif", ".raw", ".cr2", ".nef", ".arw", ".dng", ".tif", ".tiff"
-                };
-
-                public MainWindow()
-                {
-                    InitializeComponent();
-                    _gifTimer.Tick += GifTimer_Tick;
-
-                    string[] args = Environment.GetCommandLineArgs();
-                    if (args.Length > 1 && File.Exists(args[1]))
-                    {
-                        Loaded += async (_, _) => await LoadFolderAndShowAsync(args[1]);
-                    }
-                }
-
-                private void Window_MouseEnter(object sender, MouseEventArgs e) => FadeBars(1.0);
-                private void Window_MouseLeave(object sender, MouseEventArgs e) => FadeBars(0.0);
-
-                private void FadeBars(double targetOpacity)
-                {
-                    var anim = new DoubleAnimation(targetOpacity, TimeSpan.FromMilliseconds(180));
-                    TopBar.BeginAnimation(OpacityProperty, anim);
-                    BottomBar.BeginAnimation(OpacityProperty, anim);
-                }
-
-                private void TopBar_DragMove(object sender, MouseButtonEventArgs e)
-                {
-                    if (e.LeftButton == MouseButtonState.Pressed) DragMove();
-                }
-                private void BtnMin_Click(object sender, RoutedEventArgs e) => WindowState = WindowState.Minimized;
-                private void BtnMax_Click(object sender, RoutedEventArgs e) =>
-                    WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
-                private void BtnClose_Click(object sender, RoutedEventArgs e) => Close();
-
-                private async Task LoadFolderAndShowAsync(string filePath)
-                {
-                    string dir = Path.GetDirectoryName(Path.GetFullPath(filePath))!;
-                    _imageFiles = Directory.GetFiles(dir)
-                                           .Where(f => SupportedExts.Contains(Path.GetExtension(f)))
-                                           .OrderBy(f => f)
-                                           .ToList();
-                    _currentIndex = _imageFiles.FindIndex(f => f.Equals(Path.GetFullPath(filePath), StringComparison.OrdinalIgnoreCase));
-                    if (_currentIndex < 0) _currentIndex = 0;
-
-                    await ShowCurrentImageAsync();
-                }
-
-                private async Task ShowCurrentImageAsync()
-                {
-                    if (_imageFiles.Count == 0) return;
-                    string path = _imageFiles[_currentIndex];
+    - name: Upload EXE Artifact
+      uses: actions/upload-artifact@v4
+      with:
+        name: FastViewer-Win64
+        path: output/BuildApp.exe
